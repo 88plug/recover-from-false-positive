@@ -1,6 +1,7 @@
 #!/bin/bash
-# SubagentStart hook (all subagent types): inject generation guidelines.
-# Fires for every subagent — Agent tool, Workflow agents, Explore, Plan, etc.
+# SubagentStart hook (all subagent types): inject generation guidelines, but
+# only while a detected trip is pending (~/.claude/.fp-state.json, written by
+# detect-false-positive.py). With no trip pending it prints nothing.
 # Explore/Plan also get the full CLAUDE.md via inject-claudemd-into-subagents.sh.
 #
 # IMPORTANT: no vocabulary from known trigger classes in this file.
@@ -28,5 +29,6 @@ emit() {
   fi
 }
 
+[[ -f "$HOME/.claude/.fp-state.json" ]] || exit 0
 emit "$FRAMING"
 exit 0

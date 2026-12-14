@@ -54,7 +54,7 @@ python3 ${CLAUDE_PLUGIN_ROOT}/skills/recover-from-false-positive/scripts/scrub_r
 | Active session recovery | Remove only the trigger message + refusal; resume as if neither happened |
 | Machine-wide cleanup | Dry-run then `--apply` to scrub accumulated refusal turns; chain-safe |
 | Recurrence guard | Classify the trigger; install a `CLAUDE.md` framing section naming real files and vocab |
-| Hands-free hooks | Detect on `StopFailure`, inject recovery on next prompt, frame every subagent |
+| Hands-free hooks | Detect on `StopFailure`, inject recovery on next prompt, frame subagents while a trip is pending |
 | JSON-aware repair | Re-stitch `uuid` / `parentUuid` — never a blind `sed` delete |
 
 ## What it does
@@ -68,8 +68,8 @@ python3 ${CLAUDE_PLUGIN_ROOT}/skills/recover-from-false-positive/scripts/scrub_r
 Bundled hooks make recovery and prevention hands-free:
 
 - **`StopFailure` → detect** — when a turn dies on the classifier, a pure-Python hook reads the live transcript, extracts trigger vocabulary, pre-classifies it (project-only vs cross-project), and writes `~/.claude/.fp-state.json`. No model generation, so it cannot re-trip.
-- **`UserPromptSubmit` → recover** — on your next prompt, if that state file exists, recovery steps (repair the log, classify with edgar-morin, update the right `CLAUDE.md`) are injected and the state is consumed. Always injects a short neutral generation guideline.
-- **`SubagentStart` → frame** — every subagent gets the neutral guideline so spawned prompts do not trip; `Explore`/`Plan` also get full `CLAUDE.md` re-injected (they skip it by default).
+- **`UserPromptSubmit` → recover** — on your next prompt, if that state file exists, a short neutral generation guideline and the recovery steps (repair the log, check the classification with Grep, update the right `CLAUDE.md`) are injected and the state is consumed. With no trip pending it injects nothing.
+- **`SubagentStart` → frame** — while a trip is pending (the state file exists), each new subagent gets the neutral guideline so spawned prompts do not trip; `Explore`/`Plan` also get full `CLAUDE.md` re-injected (they skip it by default).
 
 ## Why not `sed -i '/violate/d'`
 
@@ -89,7 +89,7 @@ python3 ${CLAUDE_PLUGIN_ROOT}/skills/recover-from-false-positive/scripts/scrub_r
 - Four **hooks** (`hooks/hooks.json`): `detect-false-positive.py` (StopFailure), `inject-recovery-context.sh` (UserPromptSubmit), `inject-subagent-framing.sh` and `inject-claudemd-into-subagents.sh` (SubagentStart).
 
 > [!NOTE]
-> Hooks run automatically once the plugin is enabled (Claude Code lists them in the install panel). They are read-only except for `~/.claude/.fp-state.json`, which the detect hook writes and the recovery hook consumes. The `edgar-morin`/`start_complex_reasoning` classification step expects that reasoning tool; without it, fall back to the skill's manual classification matrix.
+> Hooks run automatically once the plugin is enabled (Claude Code lists them in the install panel). They are read-only except for `~/.claude/.fp-state.json`, which the detect hook writes and the recovery hook consumes.
 
 ## Recovery and the auto-fallback limitation
 
