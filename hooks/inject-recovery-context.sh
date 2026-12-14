@@ -1,10 +1,12 @@
 #!/bin/bash
-# UserPromptSubmit hook. Three jobs, all via additionalContext injection:
-#   1. Always: neutral generation framing to lower classifier-trip odds.
+# UserPromptSubmit hook. Injects via additionalContext only after a trip:
+#   1. No trip pending (no .fp-state.json, or one from another session): print
+#      nothing.
 #   2. Clear-then-reinject: if a de-saturated recap was staged for this cwd
 #      (scrub_refusals.py --handoff), inject it ONCE after the user /clears — so a
 #      stuck session recovers in place, no close, no model switch. Then consume it.
-#   3. Post-trip: if .fp-state.json exists, inject recovery steps, then consume it.
+#   3. Post-trip: if .fp-state.json exists, inject the neutral generation
+#      guideline and the recovery steps, then consume it.
 #
 # IMPORTANT: no vocabulary from known trigger classes in this file.
 # JSON read/emit: prefer jq; fall back to run-python.sh (GOLD T1 — no hard jq dep).
@@ -113,21 +115,19 @@ $RECAP
     exit 0
 fi
 
-# ── Job 1: no trip pending → prevention only ─────────────────────────────────
+# ── Job 1: no trip pending → no injection ────────────────────────────────────
 if [[ ! -f "$STATE" ]]; then
-    emit "$PREVENTION"
     exit 0
 fi
 
 # A state file from a DIFFERENT (already-ended) session is a stale orphan — it
 # never got consumed before that session closed. Firing recovery in an unrelated
-# session's first turn is a false trigger. Discard it and fall through to
-# prevention-only. (Conservative: only discard on a confirmed mismatch — an
-# older state file or payload missing session_id still gets the old behavior.)
+# session's first turn is a false trigger. Discard it and inject nothing.
+# (Conservative: only discard on a confirmed mismatch — an older state file or
+# payload missing session_id still gets the old behavior.)
 STATE_SESSION_ID=$(json_file_field "$STATE" session_id "")
 if [[ -n "$STATE_SESSION_ID" && -n "$SESSION_ID" && "$STATE_SESSION_ID" != "$SESSION_ID" ]]; then
     rm -f "$STATE"
-    emit "$PREVENTION"
     exit 0
 fi
 
@@ -139,8 +139,10 @@ CLASSIFICATION=$(json_file_field "$STATE" classification "unknown")
 CLUSTERS=$(json_file_cluster_keys "$STATE")
 rm -f "$STATE"
 
-if [[ "$CLASSIFICATION" == "both" || "$CLASSIFICATION" == *"edgar-morin"* ]]; then
-    GLOBAL_NOTE="classification=$CLASSIFICATION — run edgar-morin to confirm whether global ~/.claude/CLAUDE.md also needs updating"
+if [[ "$CLASSIFICATION" == "both" ]]; then
+    GLOBAL_NOTE="classification=both — also add the clusters the global file does not cover to ~/.claude/CLAUDE.md"
+elif [[ "$CLASSIFICATION" == unknown* ]]; then
+    GLOBAL_NOTE="classification=unknown (no known cluster matched) — Grep the dense terms of the failed turn in ~/.claude/CLAUDE.md; add them there too if it does not cover them"
 else
     GLOBAL_NOTE="classification=$CLASSIFICATION — project CLAUDE.md update sufficient"
 fi
@@ -157,16 +159,12 @@ Step 1: Run the session repair command (removes the error turns AND de-saturates
 Step 2: Identify the project:
   bash \"${CLAUDE_PLUGIN_ROOT:-}/scripts/run-python.sh\" \"$SCRUB\" --latest
 
-Step 3: Use edgar-morin to classify the trigger:
-  - call start_complex_reasoning
-  - reason() on each vocab cluster found: [$CLUSTERS]
-  - reason() on what project CLAUDE.md already covers (path: $PROJECT_MD)
-  - reason() on what global ~/.claude/CLAUDE.md already covers
-  - call detect_contradictions()
-  - call attempt_synthesis()
-  - call recommend_action()
+Step 3: Check the classification with the Grep tool:
+  - for each vocab cluster found: [$CLUSTERS]
+  - Grep its terms in the project CLAUDE.md ($PROJECT_MD) and in ~/.claude/CLAUDE.md
+  - a cluster the global file already covers is project-only; one it does not cover goes in both files
 
-Step 4: Based on edgar-morin verdict — update CLAUDE.md files:
+Step 4: Update CLAUDE.md files with the Edit tool:
   - Always update project CLAUDE.md ($PROJECT_MD)
   - $GLOBAL_NOTE
 

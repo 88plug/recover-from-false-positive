@@ -360,8 +360,8 @@ def main():
             project_only_classes.append(cls)
 
     if not vocab_clusters:
-        # Unknown class — flag as cross-project (needs edgar-morin to decide)
-        classification = "unknown-needs-edgar-morin"
+        # Unknown class — the recovery steps check the global file by hand
+        classification = "unknown"
     elif cross_project_classes:
         classification = "both"
     else:

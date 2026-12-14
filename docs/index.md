@@ -92,7 +92,7 @@ Claude Code `.jsonl` logs are a linked list. Every turn carries a `uuid` and a
 - **Four hooks** (`hooks/hooks.json`):
   - `detect-false-positive.py` — `StopFailure`
   - `inject-recovery-context.sh` — `UserPromptSubmit`
-  - `inject-subagent-framing.sh` — `SubagentStart` (all agents)
+  - `inject-subagent-framing.sh` — `SubagentStart` (all agents, only while a trip is pending)
   - `inject-claudemd-into-subagents.sh` — `SubagentStart` (`Explore` / `Plan`)
 
 ## Automatic pipeline
@@ -103,12 +103,12 @@ Once the plugin is enabled:
    trigger vocabulary, pre-classifies project-only vs cross-project, writes
    `~/.claude/.fp-state.json`. No model generation, so it cannot re-trip.
 2. **`UserPromptSubmit` → recover** — if that state file exists for this
-   session, recovery steps are injected and the state is consumed. Always
-   injects a short neutral generation guideline. Also serves the
-   clear-then-reinject path when a recap was staged.
-3. **`SubagentStart` → frame** — every subagent gets the neutral guideline;
-   `Explore` / `Plan` also get full `CLAUDE.md` re-injected (they skip it by
-   default).
+   session, a short neutral generation guideline and the recovery steps are
+   injected and the state is consumed. With no trip pending it injects
+   nothing. Also serves the clear-then-reinject path when a recap was staged.
+3. **`SubagentStart` → frame** — while a trip is pending, each new subagent
+   gets the neutral guideline; `Explore` / `Plan` also get full `CLAUDE.md`
+   re-injected (they skip it by default).
 
 ## License
 
@@ -122,5 +122,5 @@ Once the plugin is enabled:
 | Active session recovery | Remove only the trigger message + refusal; resume as if neither happened |
 | Machine-wide cleanup | Dry-run then `--apply` to scrub accumulated refusal turns; chain-safe |
 | Recurrence guard | Classify the trigger; install a `CLAUDE.md` framing section naming real files and vocab |
-| Hands-free hooks | Detect on `StopFailure`, inject recovery on next prompt, frame every subagent |
+| Hands-free hooks | Detect on `StopFailure`, inject recovery on next prompt, frame subagents while a trip is pending |
 | JSON-aware repair | Re-stitch `uuid` / `parentUuid` — never a blind `sed` delete |

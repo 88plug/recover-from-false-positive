@@ -25,8 +25,8 @@ once the plugin is enabled.
 | Hook event | Script | Role |
 | --- | --- | --- |
 | `StopFailure` | `hooks/detect-false-positive.py` | Detect classifier trip; write `~/.claude/.fp-state.json` |
-| `UserPromptSubmit` | `hooks/inject-recovery-context.sh` | Inject recovery / handoff recap / neutral framing |
-| `SubagentStart` | `hooks/inject-subagent-framing.sh` | Neutral generation guideline for every subagent |
+| `UserPromptSubmit` | `hooks/inject-recovery-context.sh` | After a trip: inject recovery steps, handoff recap and neutral framing |
+| `SubagentStart` | `hooks/inject-subagent-framing.sh` | Neutral generation guideline for subagents while a trip is pending |
 | `SubagentStart` (`Explore` \| `Plan`) | `hooks/inject-claudemd-into-subagents.sh` | Re-inject project + global `CLAUDE.md` |
 
 Hooks are read-only except for:
@@ -69,7 +69,3 @@ logs / recover from a false positive.
 - Claude Code with plugin support
 - Python 3 (via `scripts/run-python.sh` for hooks)
 - Write access under `~/.claude/` for backups and state files
-
-Optional: an `edgar-morin` / `start_complex_reasoning` tool for the
-project-vs-global classification step. Without it, use the skill's manual
-three-way matrix in [Scrub workflow](scrub-workflow.md#prevention-after-cleanup).

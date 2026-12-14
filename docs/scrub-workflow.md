@@ -143,7 +143,7 @@ When a turn dies, `detect-false-positive.py` may already have written
 `~/.claude/.fp-state.json` with:
 
 - `vocab_clusters`, `cross_project_classes`, `project_only_classes`
-- `classification` (`project-only` \| `both` \| `unknown-needs-edgar-morin`)
+- `classification` (`project-only` \| `both` \| `unknown`)
 - `project_claude_md`, `project_path`, `scrub_command`
 - `session_id` (stale state from another session is discarded)
 
@@ -154,8 +154,8 @@ injects ordered recovery steps and consumes the state file.
 
 Cleanup fixes history. It does not stop the next trip.
 
-1. Classify project-only vs cross-project (edgar-morin when available; else the
-   skill's three-way matrix).
+1. Classify project-only vs cross-project: Grep each cluster's terms in the
+   project and global `CLAUDE.md`, then apply the skill's three-way matrix.
 2. Update project `CLAUDE.md` with a
    `## Cyber-safeguard false positives — READ FIRST` section that names **this
    session's** trigger files and vocabulary (templates live in

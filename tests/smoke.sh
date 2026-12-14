@@ -23,8 +23,14 @@ for event, groups in d["hooks"].items():
 print("   hooks.json ok")
 PY
 
-echo "4. subagent-framing hook emits valid JSON (with jq if present)"
-"$ROOT"/hooks/inject-subagent-framing.sh | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "hookSpecificOutput" in d'
+echo "4. subagent-framing hook: silent with no trip, valid JSON after one (jq if present)"
+H=/tmp/rfp-frame-home-$$; mkdir -p "$H/.claude"
+OUT=$(HOME="$H" "$ROOT"/hooks/inject-subagent-framing.sh)
+[ -z "$OUT" ] || { echo "   framing injected with no trip pending"; exit 1; }
+echo '{"session_id":"s1"}' > "$H/.claude/.fp-state.json"
+HOME="$H" "$ROOT"/hooks/inject-subagent-framing.sh | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "GENERATION GUIDELINE" in d["hookSpecificOutput"]["additionalContext"]'
+[ -f "$H/.claude/.fp-state.json" ] || { echo "   framing hook consumed the state file"; exit 1; }
+rm -rf "$H"
 
 echo "4b. inject hooks work WITHOUT jq (GOLD T1 — python fallback via run-python.sh)"
 # PATH with only our bin — no jq. run-python.sh still finds Python via abs paths.
@@ -39,14 +45,21 @@ if env -i PATH="$NOJQ_BIN" command -v jq >/dev/null 2>&1; then
   echo "   no-jq PATH still has jq"; exit 1
 fi
 NOJQ_ENV=(env -i HOME="$HOME" PATH="$NOJQ_BIN" CLAUDE_PLUGIN_ROOT="$ROOT")
-OUT=$("${NOJQ_ENV[@]}" bash "$ROOT/hooks/inject-subagent-framing.sh")
+H=/tmp/rfp-nojq-frame-$$; mkdir -p "$H/.claude"; echo '{"session_id":"s1"}' > "$H/.claude/.fp-state.json"
+OUT=$(env -i HOME="$H" PATH="$NOJQ_BIN" CLAUDE_PLUGIN_ROOT="$ROOT" bash "$ROOT/hooks/inject-subagent-framing.sh")
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["hookSpecificOutput"]["hookEventName"]=="SubagentStart"; assert "GENERATION GUIDELINE" in d["hookSpecificOutput"]["additionalContext"]' "$OUT"
+rm -rf "$H"
 OUT=$("${NOJQ_ENV[@]}" bash "$ROOT/hooks/inject-claudemd-into-subagents.sh")
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["hookSpecificOutput"]["hookEventName"]=="SubagentStart"; assert "Inherited CLAUDE.md" in d["hookSpecificOutput"]["additionalContext"]' "$OUT"
-# recovery-context: prevention-only path (no state file)
+# recovery-context: no state file -> no injection
 H=/tmp/rfp-nojq-home-$$; mkdir -p "$H/.claude"
 OUT=$(echo '{"cwd":"/tmp/demo","session_id":"s1"}' | env -i HOME="$H" PATH="$NOJQ_BIN" CLAUDE_PLUGIN_ROOT="$ROOT" bash "$ROOT/hooks/inject-recovery-context.sh")
-python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["hookSpecificOutput"]["hookEventName"]=="UserPromptSubmit"; assert "GENERATION GUIDELINE" in d["hookSpecificOutput"]["additionalContext"]' "$OUT"
+[ -z "$OUT" ] || { echo "   recovery hook injected with no trip pending"; exit 1; }
+# recovery-context: state from another session -> discarded, no injection
+echo '{"session_id":"other"}' > "$H/.claude/.fp-state.json"
+OUT=$(echo '{"cwd":"/tmp/demo","session_id":"s1"}' | env -i HOME="$H" PATH="$NOJQ_BIN" CLAUDE_PLUGIN_ROOT="$ROOT" bash "$ROOT/hooks/inject-recovery-context.sh")
+[ -z "$OUT" ] || { echo "   recovery hook injected for another session's state"; exit 1; }
+[ ! -f "$H/.claude/.fp-state.json" ] || { echo "   stale state not discarded"; exit 1; }
 # recovery-context: post-trip path reads .fp-state.json fields without jq
 python3 - "$H/.claude/.fp-state.json" <<'PY'
 import json,sys
@@ -68,11 +81,19 @@ assert "echo scrub" in ctx
 assert "/tmp/demo/CLAUDE.md" in ctx
 assert "toolchain" in ctx and "build" in ctx
 assert "project-only" in ctx
+assert "GENERATION GUIDELINE" in ctx
+assert "edgar-morin" not in ctx and "start_complex_reasoning" not in ctx
 ' "$OUT"
 # state consumed
 [ ! -f "$H/.claude/.fp-state.json" ] || { echo "   state not consumed"; exit 1; }
 rm -rf "$H" "$NOJQ_BIN"
 echo "   no-jq inject path ok"
+
+echo "4c. recovery steps name only tools Claude Code ships (no edgar-morin)"
+if grep -rn -i 'edgar-morin\|start_complex_reasoning\|recommend_action' "$ROOT/hooks" "$ROOT/skills"; then
+  echo "   recovery text points at a tool that is not bundled"; exit 1
+fi
+echo "   ok"
 
 echo "5. classifier-signature regression — every known wording is detected + scrubbed"
 # Guards against the exact failure that shipped: a single hard-coded signature

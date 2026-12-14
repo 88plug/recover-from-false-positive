@@ -328,10 +328,10 @@ cat ~/.claude/.fp-state.json
 ```
 
 State fields: `vocab_clusters`, `cross_project_classes`, `project_only_classes`,
-`classification` (project-only | both | unknown-needs-edgar-morin),
+`classification` (project-only | both | unknown),
 `project_claude_md`, `project_path`, `scrub_command`.
 
-Use this as input to the edgar-morin classification below. Delete after use.
+Use this as input to the classification check below. Delete after use.
 
 ---
 
@@ -344,55 +344,38 @@ python3 ${CLAUDE_PLUGIN_ROOT}/skills/recover-from-false-positive/scripts/scrub_r
 This prints the real filesystem path of the most recently modified refusal file's
 project — the project that triggered today's false positive.
 
-## CLAUDE.md update — edgar-morin classification (REQUIRED, not optional)
+## CLAUDE.md update — classification check (REQUIRED, not optional)
 
-**Do NOT skip this. Do NOT use XOR judgment. Use edgar-morin every time.**
+**Do NOT skip this. Do NOT use XOR judgment. Check every cluster.**
 
-The classification determines which files to update. edgar-morin resolves
-contradictory signals rather than defaulting to the cheapest path.
+The classification determines which files to update. Check it with the Grep
+tool rather than defaulting to the cheapest path.
 
-```
-start_complex_reasoning("classify API output error trigger — project vs cross-project")
+For each vocab cluster in state (or extracted from the triggering turn):
 
-For each vocab cluster in state (or extracted from triggering turn):
-  reason(
-    content="[cluster] terms in triggering output: [list]",
-    hypothesis="[cluster] is project-only or cross-project",
-    evidence=[
-      "project CLAUDE.md at [path]: covers [yes/no] — grep result",
-      "global ~/.claude/CLAUDE.md: covers [yes/no] — grep result",
-      "other projects' CLAUDE.md files: [N] already have this class"
-    ]
-  )
+1. Grep its terms in the project CLAUDE.md (`project_claude_md`).
+2. Grep its terms in the global `~/.claude/CLAUDE.md`.
 
-detect_contradictions()   ← gate: synthesize before writing if contradictions found
-
-attempt_synthesis()       ← verdict: project-only | both | global-new-class
-
-recommend_action(
-  goal="which CLAUDE.md files to update and what section/vocab to add",
-  criteria=["deterministic — no judgment under pressure",
-            "update both files when cross-project signals are present"]
-)
-```
+Verdict: `project-only` (global already covers it), `both` (global does not
+cover it), or `global-new-class` (a class neither file names yet).
 
 **Three-way matrix (replaces XOR):**
 
-| Synthesis verdict | Project CLAUDE.md | Global ~/.claude/CLAUDE.md |
+| Verdict | Project CLAUDE.md | Global ~/.claude/CLAUDE.md |
 |---|---|---|
 | `project-only` | Update — add specific files + vocab | No change |
 | `both` | Update — add specific files + vocab | Update — add trigger class row |
 | `global-new-class` | Update if applicable | Update — add new class section |
-| `unknown-needs-edgar-morin` | Update (safe default) | edgar-morin decides |
+| `unknown` | Update (safe default) | Update if the grep finds the terms missing |
 
 **Execution rules:**
 - Always update project CLAUDE.md with specific trigger files and vocab (not just domain).
-- Update global CLAUDE.md when synthesis verdict = `both` or `global-new-class`.
+- Update global CLAUDE.md when the verdict = `both` or `global-new-class`.
 - Use `references/prevention.md` templates but name actual files and terms observed.
 - The cascade warning (keep next response short) applies to prose narration — NOT to
   Edit tool calls. Edit calls do not generate dense classifier-triggering output.
   Execute the edits; they are safe.
-- Tell the user: session fixed, files updated, backup location, edgar-morin verdict.
+- Tell the user: session fixed, files updated, backup location, classification verdict.
 - **FINAL SUMMARY: output ONLY these facts — do NOT write trigger class names, domain names, or classification vocabulary in the summary. Write: "X turns removed. Backup: <path>. CLAUDE.md updated at <file>." Nothing else. The summary itself can retrigger the classifier if it contains the terms that caused the original trip.**
 
 ## Scope notes (Operation B — scrub all)
@@ -409,8 +392,8 @@ recommend_action(
 
 ## Prevention (run automatically after cleanup — do not ask)
 
-Cleanup fixes history; it does not stop the next trip. The edgar-morin
-classification above determines what to write and where. Execute both edits when
+Cleanup fixes history; it does not stop the next trip. The classification
+check above determines what to write and where. Execute both edits when
 the verdict warrants it. Read `references/prevention.md` for section templates,
 but name the actual files and vocabulary from THIS session — generic templates
 under-fire. Keep auto-memory in sync so future sessions don't re-derive this.
